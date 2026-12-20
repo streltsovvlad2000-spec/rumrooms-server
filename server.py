@@ -1,5 +1,6 @@
 import json
 import os
+import random
 from aiohttp import web
 
 MAX_PLAYERS = 4
@@ -21,11 +22,17 @@ def clean_code(code):
     return str(code).strip().upper()[:8]
 
 
+def free_skin(lobby):
+    used = [p["skin"] for p in lobby["players"].values()]
+    free = [s for s in range(MAX_PLAYERS) if s not in used]
+    return random.choice(free)
+
+
 def lobby_info(code):
     lobby = lobbies[code]
     players = []
     for pid, p in lobby["players"].items():
-        players.append({"id": pid, "name": p["name"], "host": pid == lobby["host"]})
+        players.append({"id": pid, "name": p["name"], "host": pid == lobby["host"], "skin": p["skin"]})
     return {"t": "lobby", "code": code, "players": players}
 
 
@@ -66,6 +73,7 @@ async def do_create(state, msg):
         return
     await leave(state)
     state["name"] = clean_name(msg.get("name", ""))
+    state["skin"] = random.randrange(MAX_PLAYERS)
     lobbies[code] = {"host": state["id"], "started": False, "players": {state["id"]: state}}
     state["code"] = code
     await send(state["ws"], lobby_info(code))
@@ -84,7 +92,11 @@ async def do_join(state, msg):
         await send(state["ws"], {"t": "error", "msg": "The lobby is full"})
         return
     await leave(state)
+    if code not in lobbies:
+        await send(state["ws"], {"t": "error", "msg": "Lobby not found"})
+        return
     state["name"] = clean_name(msg.get("name", ""))
+    state["skin"] = free_skin(lobby)
     lobby["players"][state["id"]] = state
     state["code"] = code
     await broadcast(code, lobby_info(code))
@@ -128,7 +140,7 @@ async def ws_handler(request):
     global next_id
     ws = web.WebSocketResponse(heartbeat=20)
     await ws.prepare(request)
-    state = {"ws": ws, "id": next_id, "name": "Player", "code": None}
+    state = {"ws": ws, "id": next_id, "name": "Player", "code": None, "skin": 0}
     next_id += 1
     await send(ws, {"t": "hello", "id": state["id"]})
     try:
